@@ -4,7 +4,7 @@ Evidence-grounded gait analysis assistant. Upload a walking recording (insole IM
 
 > **Disclaimer:** GaitRAG is a research and education tool. It is not a medical device and does not provide diagnosis or clinical advice. Results are based on a model and published literature and may be incomplete or wrong.
 
-**Status:** M1 (synthetic data + speed classifier).
+**Status:** M2 (paper ingestion).
 
 ## Quick start (Docker)
 
@@ -77,6 +77,26 @@ Evaluation uses `GroupKFold` by subject, so no person appears in both training a
 - **Normalization at inference.** In the research setting, signals are z-scored per subject using all of that subject's trials. A demo upload is the only data we have from that person, so it is normalized against itself, and the deployed model is trained the same way to match. On synthetic data this costs accuracy compared with subject-wise normalization (see the report).
 - **Synthetic data.** The generator's parameters are invented, not published norms. The CSV schema and IMU placement still need to be confirmed against the real dataset.
 - **Thresholds.** Gait-event thresholds were tuned on synthetic signals and need checking on real recordings.
+
+## Paper corpus (M2)
+
+```bash
+python scripts/download_papers.py   # PDFs -> data/papers/pdfs/ (git-ignored), MD5-checked
+python scripts/ingest_papers.py     # parse, chunk, embed -> Postgres; refresh norms_review.csv
+```
+
+- **Sources.** Open-access papers listed in [`data/papers/manifest.csv`](data/papers/manifest.csv) with DOI, authors, licence and source URL. Only CC-BY, CC-BY-SA and CC0 are accepted. PDFs come from the [PMC Open Access dataset](https://pmc.ncbi.nlm.nih.gov/tools/pmcaws/) and are checked against its published MD5.
+- **Parsing.** PyMuPDF page by page, so every passage keeps its page number. The parser removes running headers and footers, normalizes ligatures, re-joins hyphenated words and labels standard sections. References, back matter and text inside tables are dropped.
+- **Chunking.** About 300 tokens per chunk (bge tokenizer), split at sentence boundaries, with up to 50 tokens of whole-sentence overlap. Chunks never cross a page or section break, so a citation's page is exact.
+- **Embeddings.** `BAAI/bge-small-en-v1.5`, 384 dimensions, normalized. Each chunk is embedded with a "title > section" header. Queries use bge's instruction prefix. They are stored in pgvector with an HNSW cosine index, plus a generated `tsvector` column for keyword search (M3).
+- **Tables to norms.** Tables are extracted as cells, and rules propose candidate values (cadence, stride time and its CV, stance/swing %, symmetry, gait speed) into [`data/papers/norms_review.csv`](data/papers/norms_review.csv). **A person approves each value.** Only approved rows whose text still appears verbatim in the source table are loaded into the `norms` table.
+
+Set `decision` to `approve` or `reject` in the review CSV (you may correct metric, population, units or the parsed numbers), then re-run `ingest_papers.py`. Unchanged PDFs are skipped and reviewer edits are kept.
+
+### Known limitations (M2)
+
+- Rotated tables and tables drawn with dot leaders are extracted poorly, so some papers' key normative tables yield no candidates.
+- Section detection relies on standard section names. Unusual layouts fall back to the previous section label.
 
 ## Data policy
 
