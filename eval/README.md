@@ -11,6 +11,8 @@
 - `gold_paper_ids` must be paper IDs from `data/papers/manifest.csv`, and must be empty for `unanswerable` questions.
 - `features` and `prediction` are optional and simulate a question asked about a recording.
 
+`questions.draft.jsonl` is a **50-question draft** written from the papers' own text (gold papers were not chosen from retrieval output). To use it, review every question and gold paper, fill in the `gold_answer` fields marked `TODO (owner)`, then save it as `questions.jsonl`. Until then, runs on it are marked **NOT REPORTABLE**.
+
 `questions.example.jsonl` holds 8 **placeholder** questions used only to test the scripts. Any run on it writes `results/PLACEHOLDER_*` files, which are git-ignored and carry a warning banner. They are never results.
 
 | Script | Measures | Needs |
