@@ -4,7 +4,9 @@ Evidence-grounded gait analysis assistant. Upload a walking recording (insole IM
 
 > **Disclaimer:** GaitRAG is a research and education tool. It is not a medical device and does not provide diagnosis or clinical advice. Results are based on a model and published literature and may be incomplete or wrong.
 
-**Status:** all milestones are implemented, and retrieval and latency results are in. Still pending: generation metrics and live explanations (they need an LLM API key) and the live deployment (the configuration is ready; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+**Live demo:** <https://gaitrag.onrender.com>. Click a sample recording; no upload needed. It runs on a free server that sleeps when idle, so the first visit can take a minute and a search takes 10–30 seconds.
+
+**Status:** all milestones are implemented and deployed, and retrieval and latency results are in. Still pending: generation metrics and live explanations, which need an LLM API key.
 
 ## Architecture
 
