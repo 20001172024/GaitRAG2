@@ -47,6 +47,15 @@ def test_failures_raise_llm_error(response: httpx.Response) -> None:
         _client(lambda request: response).complete([Message("user", "u")])
 
 
+def test_http_error_names_the_provider_error_code_only() -> None:
+    body = {
+        "error": {"message": "You exceeded your quota, see sk-...", "code": "insufficient_quota"}
+    }
+    with pytest.raises(LLMError) as err:
+        _client(lambda request: httpx.Response(429, json=body)).complete([Message("user", "u")])
+    assert str(err.value) == "LLM returned HTTP 429 (insufficient_quota)"
+
+
 def test_network_error_raises_llm_error() -> None:
     def boom(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down")

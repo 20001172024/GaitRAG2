@@ -8,6 +8,7 @@ identical, which keeps the provider comparison in the evaluation fair.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -80,12 +81,33 @@ class OpenAICompatibleClient:
             r.raise_for_status()
             content = r.json()["choices"][0]["message"]["content"]
         except httpx.HTTPStatusError as exc:
-            raise LLMError(f"LLM returned HTTP {exc.response.status_code}") from exc
+            code = _error_code(exc.response)
+            detail = f" ({code})" if code else ""
+            raise LLMError(f"LLM returned HTTP {exc.response.status_code}{detail}") from exc
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
             raise LLMError(f"LLM call failed: {type(exc).__name__}") from exc
         if not isinstance(content, str):
             raise LLMError("LLM returned no text")
         return content
+
+
+def _error_code(response: httpx.Response) -> str | None:
+    """The provider's short error code, e.g. "insufficient_quota" for an unpaid account.
+
+    A 429 can mean "too fast" or "no credit left"; only the code tells them apart.
+    Only an identifier-like code is kept, never the free-text message.
+    """
+    try:
+        error = response.json().get("error")
+    except ValueError:
+        return None
+    if not isinstance(error, dict):
+        return None
+    for key in ("code", "type"):
+        value = error.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{1,40}", value):
+            return value
+    return None
 
 
 class FakeLLM:
