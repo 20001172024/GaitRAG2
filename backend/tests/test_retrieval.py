@@ -115,7 +115,12 @@ def test_vector_limit_above_default_ef_search_returns_all_rows(db_session) -> No
     raw = db_session.execute(
         select(Chunk.id).order_by(Chunk.embedding.cosine_distance(query)).limit(50)
     ).all()
-    assert len(raw) == 40  # the trap: plain LIMIT 50 at default ef_search
+    version = db_session.execute(
+        text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+    ).scalar_one()
+    # The trap: up to pgvector 0.8, a plain LIMIT 50 stopped at the default ef_search
+    # (40 rows). pgvector 1.0 returned all 50 here; the app must not rely on either.
+    assert len(raw) == (40 if int(version.split(".")[0]) < 1 else 50)
     # vector_search raises ef_search to at least k, even if configured lower.
     assert len(vector_search(db_session, query, k=50, ef_search=10)) == 50
 
