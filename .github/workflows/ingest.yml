@@ -34,9 +34,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch
-          pip install -e backend
+        run: pip install -e backend
       - name: Migrate database
         working-directory: backend
         run: alembic upgrade head

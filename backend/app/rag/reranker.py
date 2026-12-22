@@ -4,6 +4,9 @@ A bi-encoder (the embedding model) embeds query and passage separately, so it
 cannot compare their words directly. A cross-encoder reads the pair together and
 scores relevance with full attention between them: more accurate, but one model
 pass per pair. So it only rescores the few fused candidates, never the corpus.
+
+The model runs with ONNX Runtime, not PyTorch (see `app.rag.onnx_models`): the
+same full-precision weights and scores, in a fraction of the memory.
 """
 
 from __future__ import annotations
@@ -22,24 +25,34 @@ class Reranker(Protocol):
 
 
 class CrossEncoderReranker:
-    """sentence-transformers CrossEncoder on CPU.
+    """Cross-encoder on CPU with ONNX Runtime.
 
     Default: cross-encoder/ms-marco-MiniLM-L6-v2 (~22M parameters, fast on CPU).
     Alternative: BAAI/bge-reranker-base (~278M parameters, ~7x slower here).
+    Pairs longer than 512 tokens are truncated, longest part first.
     """
 
-    def __init__(
-        self, model_name: str = "cross-encoder/ms-marco-MiniLM-L6-v2", max_length: int = 512
-    ):
-        from sentence_transformers import CrossEncoder  # heavy import, load lazily
+    # Small batches cap peak memory: attention activations grow with batch x length^2.
+    batch_size = 4
 
-        self.model = CrossEncoder(model_name, device="cpu", max_length=max_length)
+    def __init__(self, model_name: str = "cross-encoder/ms-marco-MiniLM-L6-v2"):
+        from app.rag.onnx_models import OnnxModel
+
+        self.model = OnnxModel.load(model_name)
 
     def score(self, query: str, passages: list[str]) -> list[float]:
         """Relevance logits for each (query, passage) pair."""
+        from app.rag.onnx_models import length_sorted_batches
+
         if not passages:
             return []
-        return [float(s) for s in self.model.predict([(query, p) for p in passages])]
+        encodings = self.model.tokenizer.encode_batch([(query, p) for p in passages])
+        scores = [0.0] * len(passages)
+        for batch in length_sorted_batches([len(e.ids) for e in encodings], self.batch_size):
+            logits = self.model.run([encodings[i] for i in batch])
+            for i, logit in zip(batch, logits[:, 0], strict=True):
+                scores[i] = float(logit)
+        return scores
 
 
 class KeywordOverlapReranker:

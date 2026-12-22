@@ -17,17 +17,18 @@ FROM python:3.11-slim AS builder
 ENV PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
-# CPU-only torch first; the default wheel bundles CUDA (several GB).
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch
 COPY backend/pyproject.toml /tmp/backend/pyproject.toml
 COPY backend/app /tmp/backend/app
 # Install runtime dependencies only, then drop the package itself: the app runs
 # from its source folder (PYTHONPATH) so file paths relative to the code work.
 RUN pip install /tmp/backend && pip uninstall -y gaitrag-backend
-# Bake the embedding model and reranker into the image (no download at startup).
+# Bake the embedding model and reranker into the image through the app's own
+# loaders: downloads the ONNX files and builds their memory-mapped optimized copies,
+# so nothing is downloaded or optimized at startup.
 ENV HF_HOME=/opt/hf
-RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; \
-SentenceTransformer('BAAI/bge-small-en-v1.5'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L6-v2')"
+RUN cd /tmp/backend && python -c "from app.config import get_settings as s; \
+from app.rag.embeddings import get_embedder; from app.rag.reranker import get_reranker; \
+get_embedder(s().embedding_model); get_reranker(s().reranker_model)"
 
 # --- 3. Runtime ---------------------------------------------------------------
 FROM python:3.11-slim AS runtime
@@ -38,7 +39,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     HF_HUB_OFFLINE=1 \
     FRONTEND_DIST=/app/frontend/dist \
     APP_ENV=production
-# Hugging Face Spaces runs containers as uid 1000; match it so writable paths work.
+# Unprivileged user.
 RUN useradd --create-home --uid 1000 gaitrag
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/hf /opt/hf
@@ -56,6 +57,6 @@ USER gaitrag
 WORKDIR /app/backend
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://localhost:%s/health' % os.environ.get('PORT', '8000'))"
 ENTRYPOINT ["gaitrag"]
 CMD ["serve"]

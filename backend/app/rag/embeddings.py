@@ -8,6 +8,8 @@
   short-query -> passage retrieval.
 - Passages are embedded with a "title > section" header so a chunk like
   "values were higher in older adults" keeps its context.
+- The model runs with ONNX Runtime, not PyTorch (see `app.rag.onnx_models`): the
+  same full-precision weights and outputs, in a fraction of the memory.
 """
 
 from __future__ import annotations
@@ -49,31 +51,49 @@ class Embedder(Protocol):
 
 
 class BgeEmbedder:
-    """sentence-transformers wrapper for bge models (CPU)."""
+    """bge embedding model on CPU with ONNX Runtime: [CLS] vector, L2-normalized."""
 
     def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5", batch_size: int = 32):
-        from sentence_transformers import SentenceTransformer  # heavy import, load lazily
+        from tokenizers import Tokenizer
 
-        self.model = SentenceTransformer(model_name, device="cpu")
-        self.dim = int(self.model.get_embedding_dimension())
+        from app.rag.onnx_models import OnnxModel
+
+        self.model = OnnxModel.load(model_name)
         self.batch_size = batch_size
         self.query_prefix = BGE_QUERY_PREFIX if "bge" in model_name.lower() else ""
+        # A copy without truncation or padding, for counting: counting long texts is
+        # fine; only *embedding* them truncates (at 512 tokens).
+        self._counter = Tokenizer.from_str(self.model.tokenizer.to_str())
+        self._counter.no_truncation()
+        self._counter.no_padding()
+        self.dim = int(self.embed_query("dimension probe").shape[0])
+
+    def _embed(self, texts: list[str]) -> np.ndarray:
+        from app.rag.onnx_models import length_sorted_batches
+
+        encodings = self.model.tokenizer.encode_batch(texts)
+        parts: dict[int, np.ndarray] = {}
+        for batch in length_sorted_batches([len(e.ids) for e in encodings], self.batch_size):
+            cls = self.model.run([encodings[i] for i in batch])[:, 0, :]  # bge: [CLS] pooling
+            for i, vector in zip(
+                batch, cls / np.linalg.norm(cls, axis=1, keepdims=True), strict=True
+            ):
+                parts[i] = vector
+        return np.stack([parts[i] for i in range(len(texts))]).astype(np.float32)
 
     def embed_passages(self, texts: list[str]) -> np.ndarray:
         """Embed passages in batches."""
-        return self.model.encode(
-            texts, batch_size=self.batch_size, normalize_embeddings=True, show_progress_bar=False
-        )
+        if not texts:
+            return np.zeros((0, self.dim), dtype=np.float32)
+        return self._embed(texts)
 
     def embed_query(self, text: str) -> np.ndarray:
         """Embed a search query (with the bge instruction prefix)."""
-        return self.model.encode(self.query_prefix + text, normalize_embeddings=True)
+        return self._embed([self.query_prefix + text])[0]
 
     def count_tokens(self, text: str) -> int:
         """Count tokens with the model's own tokenizer."""
-        # verbose=False: counting long texts is fine; only *embedding* them would truncate.
-        ids = self.model.tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"]
-        return len(ids)
+        return len(self._counter.encode(text, add_special_tokens=False).ids)
 
 
 class HashingEmbedder:

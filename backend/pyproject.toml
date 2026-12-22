@@ -26,8 +26,11 @@ dependencies = [
     "psycopg[binary]>=3.2,<4.0",
     "pgvector>=0.3",
     "alembic>=1.13",
-    # Install CPU-only torch first (see Dockerfile / CI), or pip pulls the CUDA build.
-    "sentence-transformers>=3.0",
+    # Embedding model and reranker on ONNX Runtime, not PyTorch: the same weights in
+    # far less memory (see app/rag/onnx_models.py).
+    "onnxruntime>=1.20,<2.0",
+    "tokenizers>=0.20,<1.0",
+    "huggingface-hub>=0.24",
     "rank-bm25>=0.2.2",
 ]
 

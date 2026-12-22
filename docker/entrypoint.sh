@@ -6,7 +6,7 @@ set -e
 case "$1" in
   serve)
     alembic upgrade head
-    # One worker: each worker loads its own copy of the models (~1 GB RAM).
+    # One worker: each worker loads its own copy of the models (fits a 512 MB host).
     exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --workers 1
     ;;
   ingest)
