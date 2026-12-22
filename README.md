@@ -4,7 +4,7 @@ Evidence-grounded gait analysis assistant. Upload a walking recording (insole IM
 
 > **Disclaimer:** GaitRAG is a research and education tool. It is not a medical device and does not provide diagnosis or clinical advice. Results are based on a model and published literature and may be incomplete or wrong.
 
-**Status:** all milestones are implemented, and retrieval and latency results are in. Still pending: generation metrics and live explanations (they need an LLM API key) and the live deployment (the automation is ready; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+**Status:** all milestones are implemented, and retrieval and latency results are in. Still pending: generation metrics and live explanations (they need an LLM API key) and the live deployment (the configuration is ready; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## Architecture
 
@@ -63,7 +63,7 @@ docker compose up --build       # API :8000, UI :5173, Postgres :5432
 | `GET /samples` | synthetic demo recordings |
 | `GET /health` | liveness and database status |
 
-**Deploy:** Hugging Face Spaces (app) + Neon (Postgres with pgvector), deployed by GitHub Actions after CI passes on `main`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `/ask` is rate-limited, because it spends the owner's API credit.
+**Deploy:** one Docker container on Render's free plan (512 MB, 0.1 CPU) + Neon (Postgres with pgvector), redeployed after CI passes on `main` ([`render.yaml`](render.yaml)). The models run with ONNX Runtime, not PyTorch, to fit in 512 MB. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `/ask` is rate-limited, because it spends the owner's API credit.
 
 ## Results
 
@@ -73,18 +73,20 @@ docker compose up --build       # API :8000, UI :5173, Postgres :5432
 
 | Ablation | Recall@5 | Recall@10 | MRR | Median latency |
 |---|---|---|---|---|
-| 1. Vector only (bge-small + pgvector) | 0.804 | 0.825 | 0.749 | 24 ms |
-| 2. BM25 only | 0.821 | 0.883 | 0.749 | 2 ms |
-| 3. Hybrid (RRF) | 0.829 | 0.900 | 0.749 | 25 ms |
-| 4. Hybrid + reranker (MiniLM) | 0.817 | 0.854 | 0.776 | 861 ms |
-| 5. Hybrid + reranker + table chunks | **0.904** | **0.917** | **0.857** | 871 ms |
+| 1. Vector only (bge-small + pgvector) | 0.804 | 0.825 | 0.749 | 21 ms |
+| 2. BM25 only | 0.821 | 0.883 | 0.749 | 3 ms |
+| 3. Hybrid (RRF) | 0.829 | 0.900 | 0.749 | 29 ms |
+| 4. Hybrid + reranker (MiniLM) | 0.817 | 0.854 | 0.776 | 1165 ms |
+| 5. Hybrid + reranker + table chunks | **0.904** | **0.917** | **0.857** | 1084 ms |
 
 - **Table chunks matter most.** Normative values live in tables, and indexing them raised Recall@5 from 0.82 to 0.90.
-- **Reranker choice.** With `bge-reranker-base` ([report](eval/results/retrieval_ablation_bge-reranker-base.md)), config 4 improves (Recall@5 0.863), but config 5 is no better (0.896, MRR 0.838) and each query takes 6.7 s instead of 0.87 s. MiniLM therefore stays the default.
+- **Reranker choice.** With `bge-reranker-base` ([report](eval/results/retrieval_ablation_bge-reranker-base.md)), config 4 improves (Recall@5 0.863), but config 5 is no better (0.896, MRR 0.838) and each query takes 6.9 s instead of 1.1 s. MiniLM therefore stays the default.
+- **ONNX Runtime instead of PyTorch** (to fit the free host's memory) left Recall@5, Recall@10 and MRR identical in every row, for both rerankers. Reranking became slower on the 4-core sandbox (config 5 median 1084 ms, 871 ms with PyTorch); turning weight prepacking off to save memory accounts for only about 5% of that.
+- **The demo reranks 10 candidates, not 30** (0.1 CPU): config 5 then scored Recall@5 0.892, Recall@10 0.938, MRR 0.859 on the same set ([details](docs/DEPLOYMENT.md#how-it-fits-the-free-plan-512-mb-01-cpu)).
 - **The MiniLM reranker alone** raised MRR but slightly lowered Recall@5 (0.829 → 0.817).
 - **Insufficient-evidence gate:** a threshold of `MIN_RERANK_SCORE = 1.76` (config 5) would catch all 10 unanswerable questions, with abstention precision 0.83. It was fitted on this same small set, so it is not enabled by default.
 
-**Latency** ([report](eval/results/latency.md), 4-core CPU, warm): `/analyze` p50 104 ms / p95 123 ms; `/search` p50 954 ms / p95 1225 ms.
+**Latency** ([report](eval/results/latency.md), 4-core CPU, warm): `/analyze` p50 143 ms / p95 164 ms; `/search` p50 1093 ms / p95 1370 ms. On the free host (0.1 CPU) expect roughly 3 s for `/analyze` and 11–14 s for `/search`, measured under a simulated 512 MB / 0.1 CPU limit.
 
 **Speed classifier:** evaluated on **synthetic** data only ([report](backend/models/training_report.md)). This shows that the pipeline runs and says nothing about real-world accuracy.
 
@@ -172,7 +174,7 @@ query ─► vector (pgvector, cosine, top 50) ─┐
 - **What is searched.** 921 prose chunks, plus 595 **table chunks**: each table's caption and its rows written out as "row — header: value", cited as `[P001, p.11, Table 3]`. Normative values live in tables, so without these chunks the reference-value tables could not be retrieved. Wide rows are split so no chunk exceeds the embedding model's 512-token input.
 - **Hybrid search.** Embeddings capture paraphrases, while BM25 catches exact terms such as "CoV" or "PODOSmart". The two rankings are merged with Reciprocal Rank Fusion, which uses ranks only, so there are no score scales to normalize.
 - **pgvector details.** HNSW search examines only `hnsw.ef_search` candidates (default 40), so `LIMIT 50` silently returned 40 rows. The retriever raises it per query. When table chunks are switched off, the `kind = 'text'` filter is applied after the HNSW search, which returned 41 of 50 rows, so iterative scan is enabled. Both cases are covered by tests.
-- **Reranker.** The default is `cross-encoder/ms-marco-MiniLM-L6-v2`. `BAAI/bge-reranker-base` (in the original stack) was about 7x slower on CPU (30 pairs in ~5.3 s vs ~0.7 s on the 4-core dev sandbox) and stays selectable via `RERANKER_MODEL`. Both are compared in the M6 ablation.
+- **Reranker.** The default is `cross-encoder/ms-marco-MiniLM-L6-v2`. `BAAI/bge-reranker-base` (in the original stack) was about 6x slower on CPU (median query 6.9 s vs 1.1 s on the 4-core dev sandbox) and stays selectable via `RERANKER_MODEL`. Both are compared in the M6 ablation.
 - **Feature queries.** One short, norm-focused query per gait feature, without the user's numbers. The predicted speed class is *not* in the query text: an early version added "at preferred (self-selected) walking speed", which matched one paper's title and pulled every query to it.
 - **Ablations.** Set `RETRIEVAL_MODE=vector|bm25|hybrid`, `RERANK=true|false` and `RETRIEVE_TABLES=true|false`, or override per request:
 
@@ -181,7 +183,7 @@ curl -X POST localhost:8000/search -H 'Content-Type: application/json' \
   -d '{"query": "stride time variability at slow speed", "mode": "hybrid", "rerank": true, "tables": true}'
 ```
 
-Latency, measured on the 4-core development sandbox (CPU only, median per query): vector 22 ms, BM25 2 ms, hybrid 23 ms, hybrid + MiniLM rerank about 0.8 s (about 4 s for a recording's 5 feature queries). These are development measurements; the end-to-end p50/p95 numbers come from `eval/run_latency_eval.py` in M6.
+Latency, measured on the 4-core development sandbox (CPU only, median per query): vector 22 ms, BM25 2 ms, hybrid 23 ms, hybrid + MiniLM rerank about 1.1 s (about 5 s for a recording's 5 feature queries). These are development measurements; the end-to-end p50/p95 numbers come from `eval/run_latency_eval.py` in M6.
 
 ## Generation (M4)
 
@@ -237,7 +239,7 @@ python eval/run_latency_eval.py          # p50/p95 of /analyze, /search, /ask (r
 - **Norms need human review.** Only values a reviewer approved are used. Extraction is rule-based and flags suspicious rows, but tables with unusual layouts, or without JATS XML, extract poorly.
 - **Small corpus.** 24 open-access papers. Questions outside them should, and are designed to, end in "insufficient evidence".
 - **Citation checks are structural.** Every citation must point to a provided source, but whether that source *supports* the sentence is checked by a person on a sample (citation accuracy), not automatically.
-- **CPU inference.** Reranking is the slowest step (~0.8 s per query on a 4-core CPU); the larger `bge-reranker-base` is about 7x slower.
+- **CPU inference.** Reranking is the slowest step (~1.1 s per query on a 4-core CPU; 11–14 s per search on the free host's 0.1 CPU, which therefore reranks 10 candidates instead of 30). The larger `bge-reranker-base` is about 6x slower.
 - **Section detection** relies on standard section names, so unusual layouts fall back to the previous section label.
 - **LLM generation is not yet verified against a live API**, and RAGAS metrics are not yet integrated.
 

@@ -1,0 +1,30 @@
+# Render Blueprint: the whole app (API + dashboard) as one free Docker web service.
+# Render: New > Blueprint > pick this repository. Secrets are asked for once (sync: false).
+services:
+  - type: web
+    name: gaitrag
+    runtime: docker
+    plan: free
+    region: virginia # next to the Neon database (AWS us-east-1)
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # deploy main only after GitHub Actions CI passes
+    envVars:
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: OPENAI_API_KEY # optional: without it /ask answers "unavailable"
+        sync: false
+      # Render sits behind Cloudflare, which sets CF-Connecting-IP to the visitor's IP;
+      # X-Forwarded-For can be faked by the visitor, so the rate limiter ignores it.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: FORWARDED_HOPS
+        value: "0"
+      # The free plan has 0.1 CPU: one inference thread avoids contention, and
+      # reranking 10 fused candidates instead of 30 makes a search ~3x faster with
+      # the same retrieval quality on the eval set (docs/DEPLOYMENT.md).
+      - key: ONNX_THREADS
+        value: "1"
+      - key: RERANK_CANDIDATES
+        value: "10"
