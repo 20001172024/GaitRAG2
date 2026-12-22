@@ -48,7 +48,7 @@ describe("AnswerView", () => {
         onOpenCitation={() => {}}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("no language-model API key");
+    expect(screen.getByRole("alert")).toHaveTextContent("no working language-model connection");
   });
 });
 

@@ -62,10 +62,13 @@ it("runs the sample flow: prediction, cited answer, source panel", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("keeps the analysis when explanations are unavailable (no LLM key)", async () => {
-  mockApi(() => Response.json({ detail: "No API key configured" }, { status: 503 }));
+it.each([
+  [503, "No API key configured"],
+  [502, "LLM returned HTTP 429 (credit_balance_exhausted)"],
+])("keeps the analysis when explanations are unavailable (HTTP %i)", async (code, detail) => {
+  mockApi(() => Response.json({ detail }, { status: code }));
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Normal walk" }));
-  expect(await screen.findByText(/no language-model API key/)).toBeInTheDocument();
+  expect(await screen.findByText(/no working language-model connection/)).toBeInTheDocument();
   expect(screen.getByText("Cadence")).toBeInTheDocument();
 });

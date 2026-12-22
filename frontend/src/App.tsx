@@ -35,7 +35,8 @@ interface Exchange {
 function answerError(err: unknown): AnswerState {
   const status = err instanceof ApiError ? err.status : 0;
   const message = err instanceof Error ? err.message : String(err);
-  return { status: "error", message, unavailable: status === 503 };
+  // 503: no LLM key on the server; 502: the LLM provider refused the call (e.g. no credit).
+  return { status: "error", message, unavailable: status === 503 || status === 502 };
 }
 
 export default function App() {

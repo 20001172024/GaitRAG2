@@ -26,7 +26,7 @@ export function AnswerView({ state, onOpenCitation }: Props) {
     return (
       <p className="rounded-md bg-slate-100 p-3 text-sm text-slate-700" role="alert">
         {state.unavailable
-          ? "Explanations are unavailable: the server has no language-model API key configured. The analysis above still works."
+          ? "Written explanations are unavailable on this server right now: it has no working language-model connection. The analysis above still works."
           : `Could not get an answer: ${state.message}`}
       </p>
     );

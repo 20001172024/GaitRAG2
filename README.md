@@ -6,7 +6,7 @@ Evidence-grounded gait analysis assistant. Upload a walking recording (insole IM
 
 **Live demo:** <https://gaitrag.onrender.com>. Click a sample recording; no upload needed. It runs on a free server that sleeps when idle, so the first visit can take a minute and a search takes 10–30 seconds.
 
-**Status:** all milestones are implemented and deployed, and retrieval and latency results are in. Still pending: generation metrics and live explanations, which need an LLM API key.
+**Status:** all milestones are implemented and deployed, and retrieval and latency results are in. Written explanations (`/ask`) are switched off on the live demo because it has no paid LLM credit; the dashboard says so and the rest works. For the same reason, generation metrics have not been run.
 
 ## Architecture
 
