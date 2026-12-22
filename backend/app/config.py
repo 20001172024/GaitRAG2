@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # Public-demo protection for /ask (0 = unlimited). Counters are per process.
     ask_limit_per_client_per_hour: int = 20
     ask_limit_per_day: int = 300
+    # How the limiter finds the client's IP. Headers are only trusted if the host's
+    # proxy sets them: a visitor can send any X-Forwarded-For value, so its *first*
+    # entry proves nothing. `client_ip_header` (e.g. Cloudflare's CF-Connecting-IP on
+    # Render) wins when present; otherwise the `forwarded_hops`-th X-Forwarded-For
+    # entry from the right (the one your proxy appended); 0 = the connection's peer.
+    client_ip_header: str = ""
+    forwarded_hops: int = 0
     max_context_chunks: int = 8  # retrieved passages given to the LLM
     # Skip the LLM and answer "insufficient evidence" when the best reranker score is
     # below this. None = gate off: the value must be calibrated on unanswerable

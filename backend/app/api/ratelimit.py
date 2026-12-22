@@ -59,16 +59,31 @@ def get_limiter() -> RateLimiter:
     return _limiter
 
 
-def client_key(request: Request) -> str:
-    """Client identity: first X-Forwarded-For hop (set by the host's proxy), else peer IP."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+def client_key(request: Request, client_ip_header: str = "", forwarded_hops: int = 0) -> str:
+    """The client's IP, as reported by the trusted proxy in front of the app.
+
+    If `client_ip_header` is set and present (e.g. `CF-Connecting-IP`, which
+    Cloudflare sets itself), its value is used. Otherwise the `forwarded_hops`-th
+    X-Forwarded-For entry from the right: entries to its left come from the client
+    and can be faked. With `forwarded_hops == 0`, or too few entries, the
+    connection's peer address is used.
+    """
+    if client_ip_header:
+        value = request.headers.get(client_ip_header, "").strip()
+        if value:
+            return value
+    peer = request.client.host if request.client else "unknown"
+    if forwarded_hops <= 0:
+        return peer
+    entries = [
+        e.strip() for e in request.headers.get("x-forwarded-for", "").split(",") if e.strip()
+    ]
+    return entries[-forwarded_hops] if len(entries) >= forwarded_hops else peer
 
 
 def limit_ask(request: Request) -> None:
     """FastAPI dependency: raise 429 when a limit is exceeded."""
-    reason = get_limiter().check(client_key(request))
+    s = get_settings()
+    reason = get_limiter().check(client_key(request, s.client_ip_header, s.forwarded_hops))
     if reason:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, reason)
