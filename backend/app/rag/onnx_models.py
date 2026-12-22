@@ -64,6 +64,10 @@ def prepare(model_name: str) -> tuple[Path, Path]:
             "session.optimized_model_external_initializers_min_size_in_bytes", "1024"
         )
         ort.InferenceSession(str(snapshot / ONNX_FILE), so, providers=["CPUExecutionProvider"])
+        # mkdtemp makes the folder owner-only; the app may run as another user (Docker).
+        tmp.chmod(0o755)
+        for f in tmp.iterdir():
+            f.chmod(0o644)
         try:
             tmp.rename(out)
         except OSError:  # another process finished first
