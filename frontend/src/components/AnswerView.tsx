@@ -1,6 +1,7 @@
 import type { AskResponse } from "../api/types";
 import { splitCitations } from "../lib/citations";
 import { CitationChip } from "./CitationChip";
+import { SlowNotice } from "./SlowNotice";
 
 export type AnswerState =
   | { status: "loading" }
@@ -17,6 +18,7 @@ export function AnswerView({ state, onOpenCitation }: Props) {
     return (
       <p className="text-sm text-slate-500" role="status">
         Searching the papers and writing an answer…
+        <SlowNotice />
       </p>
     );
   }

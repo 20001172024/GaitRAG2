@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { AnswerView } from "../components/AnswerView";
 import { FeatureCards } from "../components/FeatureCards";
+import { SLOW_AFTER_MS } from "../components/SlowNotice";
 import { ANALYSIS, ANSWER, NORM } from "./fixtures";
 
 describe("FeatureCards", () => {
@@ -48,5 +49,19 @@ describe("AnswerView", () => {
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("no language-model API key");
+  });
+});
+
+describe("AnswerView while loading", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("explains a long wait only after a few seconds", () => {
+    vi.useFakeTimers();
+    render(<AnswerView state={{ status: "loading" }} onOpenCitation={() => {}} />);
+    expect(screen.queryByText(/free demo server is slow/)).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(SLOW_AFTER_MS);
+    });
+    expect(screen.getByText(/free demo server is slow/)).toBeInTheDocument();
   });
 });

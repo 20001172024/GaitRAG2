@@ -14,6 +14,7 @@ import { Disclaimer } from "./components/Disclaimer";
 import { FeatureCards } from "./components/FeatureCards";
 import { FollowUpBox } from "./components/FollowUpBox";
 import { PredictionCard } from "./components/PredictionCard";
+import { SlowNotice } from "./components/SlowNotice";
 import { SourceDrawer, type SourceInfo } from "./components/SourceDrawer";
 import { UploadPanel } from "./components/UploadPanel";
 import { parseCsv, type Recording } from "./lib/csv";
@@ -129,6 +130,7 @@ export default function App() {
         {analyzing && (
           <p role="status" className="text-sm text-slate-600">
             Analysing recording…
+            <SlowNotice />
           </p>
         )}
         {analyzeError && (
